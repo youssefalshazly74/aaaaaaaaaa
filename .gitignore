@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+data/raw/*.parquet
+data/processed/*.parquet
+data/live_buffer.parquet
+artifacts/*.joblib
+artifacts/*.npy
+artifacts/*.pkl
+artifacts/*.faiss
+artifacts/_backup/
+logs/*.jsonl
+.pytest_cache/
+.DS_Store

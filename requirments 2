@@ -1,0 +1,36 @@
+A Quick Reminder of What the Project Already Requires
+Your system must be fully connected and working — not just coded, but reasoned through. Every component must earn its place.
+
+The Intelligent Score A composite score built from exactly five independent signals: S (class severity), Gap(SVM) (classifier confidence), μ(predicted) (geometric membership from FCM centroids), ARIMA (cluster trend multiplier), and SHAP (prediction reliability via cosine similarity). Each signal measures something the others cannot. Removing or merging any two of them is not acceptable.
+
+Training and Live Cycles A clean separation between the offline training cycle: FCM clustering, SVM training, SHAP cluster means, RAG index build, and the live prediction cycle where saved centroids serve every new arrival without re-running FCM. Both cycles must be implemented, not described.
+
+ReAct Inner Loop Every new case triggers the full ReAct reasoning loop: Observe → Reason → Act → Observe. The decision engine must handle all uncertainty cases correctly across all seven routing paths: direct dispatch when score and cosine are both high; SHAP re-check loop when cosine falls below the reliability threshold; RAG retrieval for borderline scores with a clear majority vote; human review when confidence is too low; and correct handling of RAG tie, RAG zero-success, and score below the minimum threshold. All seven must be demonstrated end to end with real system output. Action selection must be adaptive and dynamically computed; the action type, timing, intensity, and personalisation must all emerge from what the model predicts for this specific case at this specific moment, using the live score, SHAP dominant feature, RAG vote outcome, and ARIMA cluster trend working together. The action is not looked up from a fixed table. It is generated from the model's reasoning at inference time.
+
+RAG — Both Forms Explicit RAG: FAISS or KNN index on combined feature + SHAP vectors, queried only for borderline scores, majority vote on retrieved outcomes, fallback to SHAP routing when evidence is insufficient. Implicit RAG: SHAP cosine similarity to cluster mean — the cluster mean SHAP vector is the document store. Both must be present and correctly connected to the decision engine. The system must show when ARIMA votes with RAG (rising trend — full trust) and when ARIMA votes against RAG (declining trend — dampened confidence overrides the RAG vote toward human review).
+
+Drift Detection and Outer Loop Two independent drift signals must both fire simultaneously before re-clustering triggers. Signal 1 is the gap (SVM) trend decline. Signal 2 is centroid movement in feature space. Either alone is treated as noise. When both fire, the full outer ReAct loop runs re-clustering, classifier retraining, SHAP recomputation, RAG index rebuild, and ARIMA baseline reset with rollback gating on classifier quality.
+
+Six Agentic Properties The system must demonstrate all six properties that make it genuinely agentic: (1) observes continuously, (2) reasons before acting, (3) acts with explanation, (4) adapts to outcomes, (5) detects its own degradation, and (6) retrains autonomously. 
+
+Dashboard — Six Monitoring Zones All six zones must be populated with live data from the system: Zone 1 Cluster Health · Zone 2 Live Scoring Feed · Zone 3 Action Dispatch · Zone 4 SHAP Reliability · Zone 5 Outcome Tracking · Zone 6 System Alerts. Each zone must show the correct information for its layer, not placeholder values.
+
+API A FastAPI service where each endpoint corresponds to exactly one loop layer. The endpoint must run the complete inner ReAct loop. Every action must be logged with full context for auditing.
+
+If any of the above is missing, simplified, or hardcoded rather than computed, the project does not qualify for bonus consideration, regardless of how well it is presented.
+
+Bonus 1 — Up to 4 Marks
+Deadline: With the Project Discussion
+This bonus rewards genuine intelligence added beyond the base system. Any of the following contributions will be considered:
+
+Predictive action layer: a dedicated ML model that forecasts future case deterioration and drives adaptive actions pre-emptively, before the current score reflects the decline
+
+Dynamic severity weighting: replacing the fixed class weight S with a value computed per case from a predictive layer or language model, with justification logged for audit trail
+
+Multi-agent architecture: decomposing the system into specialised agents with defined roles, communication protocols, and independent reasoning, not just renamed modules
+
+Pre-scoring triage or between-cycle adaptation: a pre-scoring eligibility filter, or a lightweight micro-adaptation mechanism that adjusts action parameters from outcomes between full retraining cycles
+
+Generative or LLM integration, natural language explanation per decision, synthetic case generation for cold-start RAG, or LLM-assisted SHAP interpretation
+
+Any other contribution that makes the system meaningfully more intelligent, adaptive, or explainable, supported by real evidence from system output, not just description

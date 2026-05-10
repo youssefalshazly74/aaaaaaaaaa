@@ -1,0 +1,31 @@
+INFO:     Started server process [45815]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:60345 - "GET /health HTTP/1.1" 200 OK
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:00<00:00,  2.04it/s]100%|██████████| 1/1 [00:00<00:00,  2.04it/s]
+  0%|          | 0/1 [00:00<?, ?it/s]100%|██████████| 1/1 [00:01<00:00,  1.29s/it]100%|██████████| 1/1 [00:01<00:00,  1.29s/it]
+INFO:     127.0.0.1:60351 - "POST /act HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60370 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60370 - "GET /openapi.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60370 - "GET / HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:60370 - "GET /favicon.ico HTTP/1.1" 404 Not Found
+INFO:     127.0.0.1:60401 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60403 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60405 - "GET /openapi.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60407 - "GET /decisions?limit=2 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60409 - "GET /audit?limit=1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60411 - "GET /drift?limit=1 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60425 - "GET /drift HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60425 - "GET /audit HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60425 - "GET /decisions HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60425 - "GET /openapi.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60425 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60425 - "GET /openapi.json HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60425 - "GET /health HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [45815]
+/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/multiprocessing/resource_tracker.py:224: UserWarning: resource_tracker: There appear to be 1 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '

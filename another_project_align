@@ -1,0 +1,328 @@
+
+Patient Risk Classification
+5-Signal Intelligent Score — Full System
+Starts from unlabelled patient data. FCM creates risk labels. SVM classifies. All five independent signals combine into one Decision Score per patient. The loop re-runs autonomously when drift is detected.
+
+FCM Labels
+SVM · Gap(SVM)
+μ(predicted)
+ARIMA Trend
+SHAP Reliability
+S · Class Severity
+Drift Loop
+The Intelligent Score Formula — 5 Independent Signals
+Score = S × Gap(SVM) × μ(predicted) × ARIMA × SHAP
+S
+CLASS SEVERITY
+per risk class
+Gap(SVM)
+CLASSIFIER CONF.
+P(pred)−P(2nd)
+μ(pred)
+GEOMETRIC MEMB.
+FCM centroid dist.
+ARIMA
+CLUSTER TREND
+×1.2 / ×1.0 / ×0.7
+SHAP
+PRED. RELIABILITY
+cosine similarity
+PHASE I
+Training · Offline — Runs Once, Then Again When Drift Detected
+01
+FCM
+Run FCM on Unlabelled Patient Data
+UNSUPERVISED LABELLING
+Historical patient records arrive with no labels. FCM clusters them into Low / Medium / High Risk groups and produces two outputs used at different stages.
+Output 1 — μ Matrix
+Membership matrix: every patient gets a probability vector [μ_Low, μ_Mid, μ_High] summing to 1.0. The dominant value becomes the hard training label. Example: μ = [0.82, 0.12, 0.06] → assigned Low Risk.
+Output 2 — Centroids
+Saved cluster centroids — average position of each risk cluster in feature space (vital signs, lab results, etc.). Saved to disk. Used to compute μ for every new incoming patient without re-running FCM.
+Borderline patients
+A patient with μ = [0.52, 0.42, 0.06] is assigned Low Risk (argmax) but with very low confidence — this gets captured and penalized later by Gap(SVM) and μ(predicted).
+Rule
+FCM never re-runs on live/streaming patients. Centroids handle all live inference. FCM only re-runs when drift is detected.
+Patient	μ_Low Risk	μ_Mid Risk	μ_High Risk	Hard Label → SVM trains on this
+Ahmed (stable vitals)	0.82	0.12	0.06	Low Risk
+Sara (declining labs)	0.14	0.71	0.15	Medium Risk
+Mona (critical indicators)	0.06	0.18	0.76	High Risk
+Khalid (borderline)	0.52	0.42	0.06	Low Risk? (borderline)
+02
+SVM
+Train SVM Classifier on FCM Labels
+SUPERVISED TRAINING
+Train SVM using the FCM hard labels as target classes. Apply Platt Scaling to get calibrated probabilities. Save the model for live inference.
+Training input
+Patient features (vital signs, lab results, demographics, medication history) + μ membership values from FCM as additional features.
+Training target
+FCM hard labels — Class 0 (Low Risk) / Class 1 (Medium Risk) / Class 2 (High Risk).
+SVM raw output
+Geometric margin — distance from patient to decision boundary. Not a probability. No upper/lower bound.
+Platt Scaling
+Sigmoid converts margin → calibrated probabilities: P = 1 / (1 + exp(A×margin + B)). Produces [P_Low, P_Mid, P_High] summing to 1.0. This is predict_proba.
+Saved output
+Trained SVM model saved to disk. Used for every live patient arriving at the hospital system.
+PHASE II
+Live Prediction · Runs on Every New Patient
+03
+μ(pred)
+Compute μ(predicted class) from Saved Centroids
+GEOMETRIC MEMBERSHIP
+When a new patient arrives, use the saved centroids (not re-running FCM) to compute their membership to each risk cluster. Use the μ of whichever class SVM predicts — not the FCM-assigned cluster.
+Key distinction
+FCM may assign patient to Cluster 0 (Low Risk). SVM may then predict Class 2 (High Risk). In the formula we use μ(Class 2) — the geometric distance to the High Risk centroid — NOT μ(Cluster 0). This answers: even though SVM predicted High Risk, is this patient actually close to the High Risk cluster geometrically?
+What it measures
+Geometric trust — how close is the patient to the centroid of the predicted risk class? If SVM says High Risk but the patient's feature values sit far from the High Risk centroid, μ(predicted) will be low → score dampened → more cautious decision.
+CASE 1 — FCM & SVM Agree
+FCM → Cluster 2 / High Risk (μ₂=0.81)
+SVM → Class 2 / High Risk
+μ(pred=High) = 0.81
+Gap(SVM) = 0.67
+SCORE AMPLIFIED — both confirm
+CASE 2 — SVM Confident, Geometrically Far
+FCM → Cluster 0 / Low Risk (μ₀=0.72)
+SVM → Class 2 / High Risk (confident)
+μ(pred=High) = 0.14
+Gap(SVM) = 0.54
+SEVERELY DAMPENED
+CASE 3 — Both Uncertain
+FCM → Cluster 0 / Low Risk (μ₀=0.52, borderline)
+SVM → Class 2 / High Risk (low conf.)
+μ(pred=High) = 0.18
+Gap(SVM) = 0.09
+NEAR ZERO → PHYSICIAN REVIEW
+04
+Gap
+Compute Gap(SVM) — Not P(dominant)
+CLASSIFIER CONFIDENCE
+Run the saved SVM on the patient's features → get [P_Low, P_Mid, P_High] → extract the confidence gap between the top two classes.
+Formula
+Gap(SVM) = P(predicted class) − P(second best class)
+Why not P(dominant)?
+P(dominant) is misleading when number of risk classes changes. Gap is always comparable regardless of how many classes exist. A Gap of 0.56 means "clearly dominant" whether there are 3 classes or 10.
+Patient scenario	P(predicted)	P(2nd best)	Gap	Confidence reading
+Clear High Risk	0.71	0.15	0.56	CONFIDENT
+Ambiguous — almost tied	0.45	0.39	0.06	UNCERTAIN
+Borderline patient	0.52	0.42	0.10	BORDERLINE
+Clearly Low Risk	0.88	0.08	0.80	VERY CONFIDENT
+05
+ARIMA
+Get ARIMA Cluster Trend Multiplier
+TIME-AWARE SIGNAL
+ARIMA forecasts the weekly average centroid value per risk cluster. Every patient in that cluster this week inherits the same trend multiplier.
+What ARIMA forecasts
+Not individual patients. Each week: collect all patients in each risk cluster → average their feature values → one time-series data point per cluster. ARIMA forecasts next week's value.
+Why cluster-level?
+Most patients appear only once or a few times — not enough history for individual time-series. Cluster-level trend is always available and reflects whether the model is becoming less decisive on this risk group.
+Clinical meaning
+If the High Risk cluster centroid has been declining for 4 weeks, every High Risk patient this week inherits ×0.7 — the model has been struggling with this group and we reduce confidence in its decisions.
+×1.2
+RISING (Δ > +5%)
+×1.0
+STABLE
+×0.7
+DECLINING (Δ < −5%)
+Healthcare example: High Risk cluster average (lab score composite):
+Week 1: 0.58 → Week 2: 0.54 → Week 3: 0.47 → Week 4: 0.39 → Week 5 (forecast): 0.31
+Change = declining → Multiplier = ×0.7 → all High Risk patients this week get score dampened.
+06
+SHAP
+Compute SHAP Cosine Similarity — Prediction Reliability
+REASONING CHECK
+Run SHAP KernelExplainer per patient prediction. Compare this patient's SHAP importance vector to the cluster's mean SHAP vector using cosine similarity.
+Per-patient SHAP
+For each prediction, SHAP computes how much each clinical feature (BP, glucose, SpO₂, age, etc.) contributed to this specific patient's classification. Changes with every patient.
+Cosine similarity
+Compare this patient's SHAP vector against the cluster's average SHAP vector. High similarity → reasoning matches the cluster's typical profile → reliable prediction.
+Why this matters
+Two patients can have identical Gap(SVM) and μ(predicted). But if Patient B's High Risk prediction is driven by an unusual feature pattern unlike the rest of the High Risk cluster, their score is dampened — extra caution applied.
+Patient	High Risk cluster mean SHAP	Per-patient SHAP	Cosine Sim	Result
+Ahmed (typical)	BP=0.45, Glucose=0.35, SpO₂=0.20	BP=0.44, Gluc=0.37, SpO₂=0.19	0.998	RELIABLE
+Sara (atypical driver)	BP=0.45, Glucose=0.35, SpO₂=0.20	BP=0.18, Gluc=0.12, SpO₂=0.70	0.78	DAMPENED
+07
+S
+Determine S — Risk Class Severity Weight
+CLASS MAGNITUDE
+S connects the predicted risk class to the score magnitude. Without S, a Low Risk and High Risk patient with the same Gap get the same score — and the same clinical action.
+1.5
+Class 2 — High Risk
+Missing a high-risk patient has life-threatening consequences → amplify the score.
+AMPLIFY
+1.0
+Class 1 — Medium Risk
+Neutral baseline — score reflects confidence and clinical context directly.
+NEUTRAL
+0.6
+Class 0 — Low Risk
+No urgent intervention needed → dampen the score.
+DAMPEN
+Override rule
+If Class 0 (Low Risk) but μ(predicted=High) > 0.35 OR P_High(SVM) > 0.25 → raise S to 1.0. Checked before formula runs.
+Dynamic S (advanced)
+A language model reads full patient context (age, history, trend, prior alerts) and generates a per-patient S (0.5–2.0) with a justification. Physician approves → logged in audit trail.
+PHASE III
+Decision Engine · Score Computation + Clinical Action
+08
+SCORE
+Compute Intelligent Score — All 5 Signals Combined
+DECISION ENGINE
+Multiply all five signals. Each term measures something the others cannot. No redundancy. The formula is only complete when all five are present.
+Score = S × Gap(SVM) × μ(predicted) × ARIMA × SHAP
+Term	Source	What it measures in healthcare	Why not redundant
+S	Predicted risk class	How dangerous is missing this class — High Risk demands amplification	Without S, Low and High Risk with same Gap get same score
+Gap(SVM)	SVM Platt → P(pred)−P(2nd)	How decisively did SVM separate this patient from the next risk class	Measures boundary certainty. P alone misleads when K varies.
+μ(pred)	FCM centroids → distance formula	Is this patient geometrically close to the centroid of the predicted risk class?	SVM can be confident but patient sits in wrong feature space region
+ARIMA	Weekly cluster avg → forecast	Is the model's decisiveness on this risk group stable or deteriorating?	The only time-aware signal. Reflects cluster-level drift over weeks.
+SHAP	KernelExplainer cosine sim	Does this patient's clinical reasoning match the typical profile of their predicted cluster?	Catches atypical cases Gap and μ miss. Same Gap/μ → different SHAP.
+Ahmed — Stable Low Risk
+CLEAR CASE
+FCM: μ = [0.82, 0.12, 0.06] → Low Risk
+SVM: [P_Low=0.88, P_Mid=0.08, P_High=0.04]
+Gap(SVM) = 0.88 − 0.08 = 0.80
+μ(pred=Low) = 0.82
+ARIMA: Low Risk cluster STABLE → ×1.0
+SHAP cosine sim = 0.998
+0.6 × 0.80 × 0.82 × 1.0 × 0.998 = 0.393 → ROUTINE CARE
+Khalid — Borderline Patient
+UNCERTAIN CASE
+FCM: μ = [0.52, 0.42, 0.06] → Low Risk (borderline)
+SVM: [P_Low=0.58, P_Mid=0.35, P_High=0.07]
+Gap(SVM) = 0.58 − 0.35 = 0.23
+μ(pred=Low) = 0.52
+ARIMA: Low Risk cluster STABLE → ×1.0
+SHAP cosine sim = 0.88
+0.6 × 0.23 × 0.52 × 1.0 × 0.88 = 0.063 → PHYSICIAN REVIEW
+⚠ Same predicted class (Low Risk). Same S. Same ARIMA. Same SHAP cluster. Score: 0.393 vs 0.063.
+Gap(SVM) and μ(predicted) together reveal the true difference — neither alone would be sufficient.
+09
+ACTION
+Apply Threshold → Clinical Action + Log to DB
+THRESHOLD ENGINE
+The final Score maps to a clinical action. Everything is logged for audit, feedback, and drift monitoring.
+ROUTINE
+PHYSICIAN REVIEW
+URGENT
+0.0
+T₁ = 0.35
+T₂ = 0.65
+1.0
+0.0 – 0.35
+🟢 Routine Care
+Low Risk + high confidence + stable cluster trend + typical reasoning
+AUTO
+0.35 – 0.65
+🟡 Physician Review
+Uncertain SVM, borderline μ, or atypical SHAP → physician review within 4h
+REVIEW
+0.65 – 1.0
+🔴 Urgent Intervention
+High confidence + close to High Risk centroid + worsening cluster trend
+URGENT
+What gets logged
+Patient ID · Score · all 5 component values (S, Gap, μ, ARIMA, SHAP) · predicted risk class · action taken · timestamp. Stored in DB for audit trail and retraining feedback.
+PHASE IV
+Drift Detection + Dynamic Re-Clustering · Autonomous Loop
+10
+DRIFT
+Monitor for Drift — Two Signals
+CONTINUOUS MONITORING
+The system continuously watches for two drift signals: ARIMA decline and centroid movement threshold. Either one triggers the re-clustering pipeline.
+Signal 1 — ARIMA decline
+If ARIMA's forecasted cluster centroid values have been consistently declining across risk groups, the model is becoming less decisive on these patient clusters.
+Signal 2 — Centroid shift
+If the live cluster centroid positions have moved beyond a threshold distance from the original saved centroids — the underlying patient population has changed.
+Healthcare example
+Patients classified as "Low Risk" in 2022 start showing new lab patterns by 2024 — new comorbidity profile. ARIMA detects the decline. Centroid shift crosses threshold. System detects automatically — no human needed to re-label or retrain.
+11–12
+RETRAIN
+Re-Cluster → Retrain All → Loop Closes
+AUTONOMOUS LOOP
+New data accumulated → FCM re-runs → fresh labels and centroids → SVM, ARIMA, and SHAP all retrained → system back to Step 3 automatically.
+Signal Fired
+ARIMA / centroid
+→
+Accumulate
+new patient data
+→
+Re-run FCM
+new labels + centroids
+→
+Centroid Align
+save new reference
+→
+Retrain All
+SVM + ARIMA + SHAP
+→
+Back to Step 3
+live inference resumes
+♻️  
+Full Autonomous Loop
+ → 
+Drift detected → Re-cluster → New risk labels → Retrain SVM + ARIMA + SHAP → Loop closes → Zero human involvement in relabelling or retraining
+API
+REST Interface — System Integration
+// PREDICTION ENDPOINTS
+POST
+/api/v1/patient/classify
+Get full 5-signal score
+GET
+/api/v1/patient/{id}/score
+Score + all 5 components
+GET
+/api/v1/patient/{id}/shap
+SHAP explanation
+GET
+/api/v1/cluster/{k}/arima
+Cluster trend + multiplier
+PUT
+/api/v1/thresholds
+Adjust T₁ and T₂
+POST
+/api/v1/feedback
+Physician feedback → loop
+GET
+/api/v1/drift/status
+Current drift scores
+POST
+/api/v1/recluster/trigger
+Manual retrain trigger
+// DASHBOARD PANELS
+Risk Queue
+All patients sorted by final Score in real-time. Score broken into all 5 components.
+Score Breakdown
+Per patient: S, Gap, μ, ARIMA, SHAP shown individually + final score.
+Cluster Map
+2D projection of patient clusters. Updates after each re-cluster event.
+ARIMA Charts
+Weekly trend per cluster + forecast + multiplier in effect.
+SHAP Panel
+Top features per patient — direction + magnitude per clinical variable.
+Drift Monitor
+Live centroid movement + ARIMA decline charts. Re-cluster history log.
+TECH STACK
+// Clustering
+FCM (skfuzzy)
+DBSCAN (init)
+scikit-learn
+UMAP (viz)
+// Classification
+SVM (sklearn)
+Platt Scaling
+MLflow
+joblib
+// Forecasting
+ARIMA (statsmodels)
+pmdarima
+SARIMA
+// Explainability
+SHAP Kernel
+cosine similarity
+scipy
+// Ops + Dash
+FastAPI
+Grafana
+Evidently AI
+Airflow
+Docker
+PostgreSQL
+DR. SARA ABDELGHAFAR  ·  INF3221  ·  HEALTHCARE PATIENT RISK SYSTEM  ·  Score = S × Gap(SVM) × μ(predicted) × ARIMA × SHAP
